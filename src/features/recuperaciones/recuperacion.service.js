@@ -227,7 +227,7 @@ const obtenerPendientes = async (alumnoId) => {
       horarios_clases: true
     },
     orderBy: {
-      fecha_inscripcion_original: 'asc',
+      fecha_inscripcion_original: 'desc',
     },
   });
 
@@ -300,7 +300,7 @@ const obtenerPendientes = async (alumnoId) => {
     },
   });
 
-  const limitePermitido = cantidadInscripciones >= 4 ? 4 : 2;
+  const limitePermitido = cantidadInscripciones >= 4 ? 4 : cantidadInscripciones >= 2 ? 2 : 0;
 
   const recuperacionesUsadas = await prisma.recuperaciones.count({
     where: {
