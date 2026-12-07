@@ -1,4 +1,4 @@
-import { setAuthCookies, clearAuthCookies, isSafariUserAgent } from '../../config/cookie.config.js';
+import { setAuthCookies, clearAuthCookies } from '../../config/cookie.config.js';
 import { authService } from './auth.service.js';
 import { catchAsync } from '../../shared/utils/catchAsync.util.js';
 import { apiResponse } from '../../shared/utils/response.util.js';
@@ -16,13 +16,10 @@ const getRefreshTokenFromRequest = (req) => {
   return refreshToken;
 };
 
-const buildAuthResponseData = (req, result) => {
-  if (isSafariUserAgent(req.headers['user-agent'])) {
-    return result;
-  }
-
-  return { user: result.user };
-};
+// G-32: tokens en el body solo si el cliente ya usa el fallback (mandó refreshToken en el body);
+// así un XSS no puede sacarlos llamando a /auth/refresh con las cookies.
+const buildRefreshResponseData = (req, result) =>
+  req.body?.refreshToken ? result : { user: result.user };
 
 export const authController = {
   login: catchAsync(async (req, res) => {
@@ -34,7 +31,8 @@ export const authController = {
 
     return apiResponse.success(res, {
       message: 'Login exitoso',
-      data: buildAuthResponseData(req, result),
+      // G-32: el front guarda los tokens solo si la cookie no funciona (prueba contra /auth/profile).
+      data: result,
     });
   }),
 
@@ -54,7 +52,7 @@ export const authController = {
 
     return apiResponse.success(res, {
       message: 'Access token renovado',
-      data: buildAuthResponseData(req, result),
+      data: buildRefreshResponseData(req, result),
     });
   }),
 
