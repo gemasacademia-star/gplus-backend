@@ -88,7 +88,7 @@ router.put(
 // PATCH /api/inscripciones/:id/separar-finalizar
 router.patch('/:id/separar-finalizar', inscripcionController.separarYFinalizar);
 
-router.patch('/paquete/fecha/:cuentaId', inscripcionController.actualizarFechaInicio);
+router.patch('/paquete/fecha/:cuentaId', authenticate, authorize('Administrador'), inscripcionController.actualizarFechaInicio);
 
 // BL-006: ajuste de fecha de inicio de un paquete pagado (solo admin)
 router.get('/paquete/:cuentaId/ajuste-fecha', authenticate, authorize('Administrador'), inscripcionController.getAjusteFecha);
