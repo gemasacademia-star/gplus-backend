@@ -9,6 +9,7 @@ router.use(authenticate);
 router.use(authorize('Administrador'));
 
 router.get('/resumen', agenteChatsController.obtenerResumen);
+router.get('/estabilidad', agenteChatsController.obtenerEstabilidad);
 router.get('/dashboard', agenteChatsController.obtenerDashboard);
 router.get('/conversaciones', agenteChatsController.listarConversaciones);
 router.get('/conversaciones/:threadId/mensajes', agenteChatsController.obtenerMensajesPorThread);

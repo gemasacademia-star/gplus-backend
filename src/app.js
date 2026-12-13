@@ -74,6 +74,7 @@ app.use(
 );
 app.use(
   morgan(morganFormat, {
+    skip: (req, res) => req.originalUrl.startsWith('/api/agente-chats/estabilidad') && res.statusCode < 400,
     stream: {
       write: (message) => {
         const logObject = {

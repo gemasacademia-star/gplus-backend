@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizePhoneKey, formatPhonePretty, normalizeText } from '../../shared/utils/phone.util.js';
 import { __armarIndice, resolverVinculo, clavesPorNombre } from './agente_chats.vinculos.js';
 import { clasificarEstadoAlumno } from './agente_chats.dashboard.js';
+import { obtenerEstabilidadAgente, invalidarEstabilidadCache } from './agente_chats.estabilidad.js';
 
 test('normalizePhoneKey: todos los formatos del mismo móvil dan la misma clave', () => {
   const esperado = '907249324';
@@ -106,4 +107,95 @@ test('clasificarEstadoAlumno: prioriza PAGADO_ACTIVO > POR_VALIDAR > PENDIENTE_P
     clasificarEstadoAlumno({ inscripciones: [], cuentas_por_cobrar: [] }),
     { estado_sistema: 'SIN_INSCRIPCION', total_inscripciones: 0, monto_pagado: 0 }
   );
+});
+
+test('obtenerEstabilidadAgente: devuelve registro activo con formato esperado', async () => {
+  invalidarEstabilidadCache();
+  const updatedAt = '2026-12-13T20:28:48.942Z';
+  const mockPool = {
+    query: async () => ({
+      rows: [{ agente: 'agente_GEMAS', estable: true, motivo: null, updated_at: new Date(updatedAt) }],
+    }),
+  };
+
+  const res = await obtenerEstabilidadAgente({ pool: mockPool });
+  assert.equal(res.agente, 'agente_GEMAS');
+  assert.equal(res.estable, true);
+  assert.equal(res.motivo, null);
+  assert.equal(res.updated_at, updatedAt);
+  assert.equal(res.registrado, true);
+  assert.equal(typeof res.consultado_en, 'string');
+  assert.equal(typeof res.latencia_ms, 'number');
+});
+
+test('obtenerEstabilidadAgente: devuelve estado apagado con motivo', async () => {
+  invalidarEstabilidadCache();
+  const mockPool = {
+    query: async () => ({
+      rows: [{ agente: 'agente_GEMAS', estable: false, motivo: 'Mantenimiento', updated_at: new Date() }],
+    }),
+  };
+
+  const res = await obtenerEstabilidadAgente({ pool: mockPool });
+  assert.equal(res.estable, false);
+  assert.equal(res.motivo, 'Mantenimiento');
+  assert.equal(res.registrado, true);
+});
+
+test('obtenerEstabilidadAgente: agente no registrado devuelve registrado=false y estable=false', async () => {
+  invalidarEstabilidadCache();
+  const mockPool = {
+    query: async () => ({ rows: [] }),
+  };
+
+  const res = await obtenerEstabilidadAgente({ pool: mockPool });
+  assert.equal(res.registrado, false);
+  assert.equal(res.estable, false);
+  assert.equal(res.updated_at, null);
+});
+
+test('obtenerEstabilidadAgente: usa caché TTL corto y respeta forceRefresh', async () => {
+  invalidarEstabilidadCache();
+  let calls = 0;
+  const mockPool = {
+    query: async () => {
+      calls += 1;
+      return {
+        rows: [{ agente: 'agente_GEMAS', estable: calls === 1, motivo: null, updated_at: new Date() }],
+      };
+    },
+  };
+
+  const r1 = await obtenerEstabilidadAgente({ pool: mockPool });
+  const r2 = await obtenerEstabilidadAgente({ pool: mockPool });
+  assert.equal(calls, 1);
+  assert.equal(r1.estable, true);
+  assert.equal(r2.estable, true);
+
+  const r3 = await obtenerEstabilidadAgente({ pool: mockPool, forceRefresh: true });
+  assert.equal(calls, 2);
+  assert.equal(r3.estable, false);
+});
+
+test('obtenerEstabilidadAgente: deduplica consultas concurrentes in-flight', async () => {
+  invalidarEstabilidadCache();
+  let calls = 0;
+  const mockPool = {
+    query: async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return {
+        rows: [{ agente: 'agente_GEMAS', estable: true, motivo: null, updated_at: new Date() }],
+      };
+    },
+  };
+
+  const [r1, r2] = await Promise.all([
+    obtenerEstabilidadAgente({ pool: mockPool }),
+    obtenerEstabilidadAgente({ pool: mockPool }),
+  ]);
+
+  assert.equal(calls, 1);
+  assert.equal(r1.estable, true);
+  assert.equal(r2.estable, true);
 });

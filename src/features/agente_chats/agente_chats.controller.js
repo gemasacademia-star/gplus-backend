@@ -2,6 +2,7 @@ import { catchAsync } from '../../shared/utils/catchAsync.util.js';
 import { apiResponse } from '../../shared/utils/response.util.js';
 import { agenteChatsService } from './agente_chats.service.js';
 import { obtenerDashboardRendimiento } from './agente_chats.dashboard.js';
+import { obtenerEstabilidadAgente } from './agente_chats.estabilidad.js';
 
 export const agenteChatsController = {
   obtenerResumen: catchAsync(async (_req, res) => {
@@ -9,6 +10,18 @@ export const agenteChatsController = {
     return apiResponse.success(res, {
       data,
       message: 'Resumen del agente obtenido correctamente',
+    });
+  }),
+
+  obtenerEstabilidad: catchAsync(async (req, res) => {
+    const { refresh } = req.query;
+    const data = await obtenerEstabilidadAgente({
+      forceRefresh: refresh === '1' || refresh === 'true',
+    });
+    res.set('Cache-Control', 'no-store');
+    return apiResponse.success(res, {
+      data,
+      message: 'Estado de estabilidad del agente obtenido correctamente',
     });
   }),
 
