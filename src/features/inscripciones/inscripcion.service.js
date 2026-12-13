@@ -18,6 +18,7 @@ import {
   cicloSolapaMes,
   compararFilaCicloDesc,
   compararInicioCicloAsc,
+  corteCicloAbierto,
   diaLimaAFechaUTC,
   diasEntreUTC,
   etiquetaMes,
@@ -1304,6 +1305,7 @@ export const inscripcionService = {
       orderBy: { creado_en: 'desc' },
       include: {
         cuentas_por_cobrar: { include: { catalogo_conceptos: true } },
+        inscripciones: { select: { fecha_inscripcion: true } },
       },
     });
 
@@ -1404,8 +1406,11 @@ export const inscripcionService = {
     if (ultimoLink) {
       const inicio = aFechaUTC(ultimoLink.fecha_inicio_ciclo);
       const fin = aFechaUTC(ultimoLink.fecha_fin_ciclo);
-      const corte = finCicloEfectivo(ultimoLink.fecha_inicio_ciclo, ultimoLink.fecha_fin_ciclo);
       const esVigente = ultimoLink.fecha_fin_ciclo === null;
+      // 🎉 G-27: mismo corte que el historial (filaCiclo).
+      const corte = esVigente
+        ? corteCicloAbierto(ultimoLink.fecha_inicio_ciclo, ultimoLink.inscripciones?.fecha_inscripcion)
+        : finCicloEfectivo(ultimoLink.fecha_inicio_ciclo, ultimoLink.fecha_fin_ciclo);
 
       // Mismas llaves que filaCiclo del historial, para que el front no tenga
       // que aprender un segundo vocabulario de fechas.
@@ -1737,8 +1742,9 @@ export const inscripcionService = {
       // 🆕 BL-012: sin params el resultado es el histórico completo, igual que antes.
       if (!mesAnio) return historialMeses;
 
+      // 🎉 G-27: se filtra con el corte mostrado (incluye la pausa/feriados).
       return historialMeses.filter((fila) =>
-        cicloSolapaMes(fila.fecha_inicio_ciclo, fila.fecha_fin_ciclo, mesAnio.mes, mesAnio.anio)
+        cicloSolapaMes(fila.fecha_inicio_ciclo, fila.fecha_corte_ciclo, mesAnio.mes, mesAnio.anio)
       );
 
     } catch (error) {
@@ -1795,7 +1801,7 @@ export const inscripcionService = {
       // calcula el desglose por inscripción y luego se fusionan en UN ciclo.
       const ciclos = agruparCiclosPorCuenta(
         todosLosCiclos
-          .filter((fila) => cicloSolapaMes(fila.fecha_inicio_ciclo, fila.fecha_fin_ciclo, mes, anio))
+          .filter((fila) => cicloSolapaMes(fila.fecha_inicio_ciclo, fila.fecha_corte_ciclo, mes, anio))
           .map((fila) => ({
             ...fila,
             desglose_mes: desgloseDelTramo(
@@ -1879,7 +1885,10 @@ function filaCiclo(inscripcion, link, numeroMesCiclo) {
   const inicio = aFechaUTC(link.fecha_inicio_ciclo);
   const fin = aFechaUTC(link.fecha_fin_ciclo);
   // Fechas del PROPIO link: fecha_inscripcion se sobrescribe en cada renovación.
-  const corte = finCicloEfectivo(link.fecha_inicio_ciclo, link.fecha_fin_ciclo);
+  // 🎉 G-27: el ciclo abierto corta donde lo cierra el VERDUGO (fecha_inscripcion + 29).
+  const corte = link.fecha_fin_ciclo
+    ? finCicloEfectivo(link.fecha_inicio_ciclo, link.fecha_fin_ciclo)
+    : corteCicloAbierto(link.fecha_inicio_ciclo, inscripcion.fecha_inscripcion);
   const esVigente = link.fecha_fin_ciclo === null;
   const estadoCiclo = calcularEstadoCiclo({
     fechaFin: fin,

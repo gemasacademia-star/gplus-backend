@@ -85,7 +85,8 @@ export const CuentasPorCobrarController = {
         data: result 
       });
     } catch (error) {
-      res.status(400).json({ ok: false, error: error.message });
+      // G-27: el 409 de la guardia de fecha llega con su status (la pantalla lee `error`).
+      res.status(error.statusCode || 400).json({ ok: false, error: error.message });
     }
   },
     async generarAdelantadoValidado(req, res) {
@@ -97,7 +98,7 @@ export const CuentasPorCobrarController = {
 
       return res.status(201).json({ success: true, data: resultado });
     } catch (error) {
-      return res.status(400).json({ success: false, message: error.message });
+      return res.status(error.statusCode || 400).json({ success: false, message: error.message });
     }
   }
 };

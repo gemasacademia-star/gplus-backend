@@ -10,6 +10,11 @@ import {
   aplicarCorrimientoDeCiclo,
   resolverReversionDeCiclo,
 } from '../../shared/utils/reprogramacion-ciclo.util.js';
+import {
+  buscarFeriado,
+  cargarFeriadosActivos,
+  claveDiaDesdeFecha,
+} from '../../shared/utils/feriado.util.js';
 
 // ============================================================================
 // FUNCIONES PRIVADAS DE APOYO
@@ -74,12 +79,10 @@ export const claseService = {
       async (tx) => {
         const inscripcionIds = inscripcionesGrupo.map((i) => i.id);
 
-        const todosLosFeriados = await tx.feriados.findMany({ where: { activo: true } });
-        const esFeriado = todosLosFeriados.some(
-          (f) =>
-            f.fecha.getUTCDate() === fechaOrigenDate.getUTCDate() &&
-            f.fecha.getUTCMonth() === fechaOrigenDate.getUTCMonth()
-        );
+        // 🎉 G-27: fecha exacta CON año, como el resto del sistema (feriado.util.js).
+        // Comparando solo día/mes, un feriado de 2026 cancelaba clases el mismo día de 2027.
+        const indiceFeriados = await cargarFeriadosActivos(tx);
+        const esFeriado = !!buscarFeriado(claveDiaDesdeFecha(fechaOrigenDate), indiceFeriados);
 
         if (esFeriado) {
           await tx.registros_asistencia.updateMany({

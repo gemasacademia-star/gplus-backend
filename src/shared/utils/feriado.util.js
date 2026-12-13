@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
 
-import { TZ_LIMA, aFechaUTC } from './ciclo.util.js';
+import { TZ_LIMA, aFechaUTC, sumarDiasUTC } from './ciclo.util.js';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -113,3 +113,19 @@ export const esFeriadoEnIndice = (claveDia, indice, opciones) =>
 
 export const descripcionFeriado = (claveDia, indice, opciones) =>
   buscarFeriado(claveDia, indice, opciones)?.descripcion ?? null;
+
+/**
+ * 🎉 G-27: suma `dias` días que NO son feriado (fecha exacta, con año). La vigencia
+ * de un ticket de recuperación (falta + 60) no corre en los días sin clases.
+ *
+ * @returns {Date|null} medianoche UTC
+ */
+export const sumarDiasSinFeriados = (fecha, dias, indice) => {
+  let actual = aFechaUTC(fecha);
+  if (!actual) return null;
+  for (let restantes = dias; restantes > 0; ) {
+    actual = sumarDiasUTC(actual, 1);
+    if (!buscarFeriado(claveDiaDesdeFecha(actual), indice)) restantes -= 1;
+  }
+  return actual;
+};

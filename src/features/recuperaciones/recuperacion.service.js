@@ -1,5 +1,11 @@
 import { prisma } from '../../config/database.config.js';
 import { ApiError } from '../../shared/utils/error.util.js';
+// 🎉 G-27: la vigencia del ticket no corre en feriados y no se agenda en un feriado.
+import { cargarFeriadosActivos, sumarDiasSinFeriados } from '../../shared/utils/feriado.util.js';
+import { validarFechaNoFeriado } from '../inscripciones/validators/inscripcion.validator.js';
+
+// Días de vigencia de un ticket normal, contados sin los feriados (G-27).
+export const DIAS_VIGENCIA_TICKET = 60;
 
 // Crear registro de recuperacion pendiente en caso sea marcado como FALTA.
 // faltaPendiente = Ticket de Recuperación
@@ -312,6 +318,7 @@ const obtenerPendientes = async (alumnoId) => {
   });
 
   // Inyectamos en cada ticket sin lesión la fecha límite
+  const indiceFeriados = await cargarFeriadosActivos(prisma);
   const pendientesConFechaLimite = pendientes.map((ticket) => {
 
     if (ticket.es_por_lesion) {
@@ -321,8 +328,7 @@ const obtenerPendientes = async (alumnoId) => {
       };
     }
 
-    const fechaLimiteValida = new Date(ticket.fecha_falta);
-    fechaLimiteValida.setUTCDate(fechaLimiteValida.getUTCDate() + 60);
+    const fechaLimiteValida = sumarDiasSinFeriados(ticket.fecha_falta, DIAS_VIGENCIA_TICKET, indiceFeriados);
 
     return {
       ...ticket,
@@ -375,6 +381,12 @@ const validarElegibilidad = async (alumnoId, recuperacionId, fechaProgramada, ho
   if (fechaProgramadaDate < hoyUTC) {
     throw new ApiError('La fecha programada no puede ser anterior a hoy.', 400);
   }
+
+  // 🎉 G-27: no se recupera en un día sin clases (feriado o pausa). Mismo día de Lima que
+  // guarda agendarRecuperacion.
+  const indiceFeriados = await cargarFeriadosActivos(prisma);
+  const diaProgramadoLima = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(fechaProgramadaDate);
+  await validarFechaNoFeriado(prisma, new Date(`${diaProgramadoLima}T00:00:00Z`), indiceFeriados);
 
   // Traer fecha local y convertirla a string
   const fechaLocalTexto = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
@@ -432,8 +444,7 @@ const validarElegibilidad = async (alumnoId, recuperacionId, fechaProgramada, ho
     return true;
   }
 
-  const fechaLimiteValida = new Date(faltaPendiente.fecha_falta);
-  fechaLimiteValida.setUTCDate(fechaLimiteValida.getUTCDate() + 60);
+  const fechaLimiteValida = sumarDiasSinFeriados(faltaPendiente.fecha_falta, DIAS_VIGENCIA_TICKET, indiceFeriados);
 
   // Traer fecha local y convertirla a string
   const fechaProgramadaTexto = fechaProgramadaDate.toLocaleDateString('en-CA', { timeZone: 'America/Lima' });

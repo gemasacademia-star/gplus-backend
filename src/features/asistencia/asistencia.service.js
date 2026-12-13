@@ -15,7 +15,12 @@ import {
 } from '../../shared/utils/clase-fecha.util.js';
 import { separarClasesParaCambio } from '../../shared/utils/cambio-horario.util.js';
 // 🔧 BL-001: el 30 estaba hardcodeado acá como cuarta copia de la constante.
-import { DIAS_CICLO, parsearFechaInicioCiclo } from '../../shared/utils/ciclo.util.js';
+import {
+  DIAS_CICLO,
+  parsearFechaInicioCiclo,
+  diasEntreUTC,
+  sumarDiasUTC,
+} from '../../shared/utils/ciclo.util.js';
 import { ApiError } from '../../shared/utils/error.util.js';
 import { esIndividual } from '../../shared/utils/tipo-inscripcion.util.js';
 import {
@@ -206,8 +211,18 @@ export const asistenciaService = {
     const fechaLimite = new Date(fechaInicioCalculo);
     fechaLimite.setDate(fechaLimite.getDate() + (DIAS_CICLO - 1));
 
-    // 2. Calculamos las fechas reales de clase dentro de este ciclo
-    const fechasPlanificadas = calcularProximasFechas(fechaInicioCalculo, dia_semana, fechaLimite);
+    // 2. Calculamos las fechas reales de clase dentro de este ciclo.
+    // 🎉 G-27: el ciclo trae tantas clases como ocurrencias del día haya en los 30 días,
+    // pero un feriado se SALTA sin consumir cupo (misma regla BL-003 que el cambio de
+    // horario): esa clase pasa al final y el ciclo se alarga.
+    const fechasSinFeriados = calcularProximasFechas(fechaInicioCalculo, dia_semana, fechaLimite);
+    const indiceFeriados = params.feriados ?? (await cargarFeriadosActivos(tx));
+    const fechasPlanificadas = calcularFechasPorConteo(
+      fechaInicioCalculo,
+      dia_semana,
+      fechasSinFeriados.length,
+      { esFeriado: (fecha) => !!buscarFeriado(claveDiaDesdeFecha(fecha), indiceFeriados) }
+    );
 
     // =================================================================
     // 🤝 BL-010: si alguna fecha del ciclo coincide con una recuperación
@@ -241,8 +256,25 @@ export const asistenciaService = {
       });
     }
 
+    // 🎉 G-27: si un feriado corrió clases más allá del ciclo, el VERDUGO
+    // (fecha_inscripcion + 30) tiene que cerrar después de la última. Solo se mueve
+    // fecha_inscripcion: el link (inicio del ciclo, Balance por mes) no se toca.
+    const diasCorridos = fechasPlanificadas.length
+      ? diasEntreUTC(fechasSinFeriados.at(-1), fechasPlanificadas.at(-1))
+      : 0;
+    if (diasCorridos > 0) {
+      const { fecha_inscripcion } = await tx.inscripciones.findUnique({
+        where: { id: inscripcion_id },
+        select: { fecha_inscripcion: true },
+      });
+      await tx.inscripciones.update({
+        where: { id: inscripcion_id },
+        data: { fecha_inscripcion: sumarDiasUTC(fecha_inscripcion, diasCorridos), actualizado_en: new Date() },
+      });
+    }
+
     console.log(
-      `✅ Ciclo generado: ${datosAsistencia.length} clases para ID ${inscripcion_id} (Hasta: ${fechaLimite.toLocaleDateString()})`
+      `✅ Ciclo generado: ${datosAsistencia.length} clases para ID ${inscripcion_id} (Hasta: ${fechaLimite.toLocaleDateString()}${diasCorridos > 0 ? `, +${diasCorridos} días por feriados` : ''})`
     );
 
     return datosAsistencia.length;

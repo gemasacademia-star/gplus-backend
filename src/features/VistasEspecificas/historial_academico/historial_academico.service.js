@@ -4,7 +4,7 @@ import { formatFechaEs } from '../../../shared/utils/date.util.js';
 // 🎯 BL-011: la vigencia del ciclo ahora vive en un solo lugar.
 import {
   ESTADOS_VALIDOS_PARA_CICLO,
-  finCicloEfectivo,
+  corteCicloAbierto,
 } from '../../../shared/utils/ciclo.util.js';
 
 // 🔥 DAYJS + LIMA: solo para fechas de tipo Timestamp, donde el formateo en
@@ -547,6 +547,7 @@ export const historialAcademicoService = {
                 select: {
                   estado: true,
                   creado_en: true,
+                  fecha_inscripcion: true,
                   horarios_clases: {
                     select: {
                       niveles_entrenamiento: { select: { nombre: true } },
@@ -613,8 +614,9 @@ export const historialAcademicoService = {
         // propósito MÁS amplia — ver el filtro de abajo.
         // fecha_fin_ciclo es NULL mientras el ciclo está abierto, así que se
         // deriva con finCicloEfectivo (inicio + 29d), igual que el historial de ciclos.
+        // 🎉 G-27: un ciclo abierto corta donde lo cierra el VERDUGO (fecha_inscripcion + 29).
         const cortesVigentes = activasGlobales
-          .flatMap((i) => i.inscripciones_deudas_link || [])
+          .flatMap((i) => (i.inscripciones_deudas_link || []).map((l) => ({ ...l, fecha_inscripcion: i.fecha_inscripcion })))
           .filter((l) => {
             if (!l.fecha_inicio_ciclo) return false;
             // 🎯 BL-013: los ciclos FUTUROS ya prepagados cuentan como tiempo
@@ -626,7 +628,7 @@ export const historialAcademicoService = {
           })
           .map((l) => (l.fecha_fin_ciclo
             ? new Date(l.fecha_fin_ciclo).getTime()
-            : finCicloEfectivo(l.fecha_inicio_ciclo, null).getTime()));
+            : corteCicloAbierto(l.fecha_inicio_ciclo, l.fecha_inscripcion).getTime()));
 
         // Multi-sede: el corte más lejano = hasta cuándo está cubierto.
         const fechaCorte = cortesVigentes.length > 0
