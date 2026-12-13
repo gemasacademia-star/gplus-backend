@@ -108,6 +108,19 @@ export const finCicloEfectivo = (inicio, fin) => {
 };
 
 /**
+ * 🎉 G-27: corte de un ciclo ABIERTO para mostrarlo. Lo cierra el VERDUGO a
+ * fecha_inscripcion + 29, y la pausa y los feriados corren fecha_inscripcion, no el
+ * inicio del link (que fija el mes del Balance). Se toma el mayor de los dos para no
+ * acortar un ciclo cuyo link arranca después (renovación por adelantado).
+ */
+export const corteCicloAbierto = (inicioCiclo, fechaInscripcion) => {
+  const porInicio = finCicloEfectivo(inicioCiclo, null);
+  const porInscripcion = finCicloEfectivo(fechaInscripcion, null);
+  if (!porInicio || !porInscripcion) return porInicio ?? porInscripcion;
+  return porInscripcion > porInicio ? porInscripcion : porInicio;
+};
+
+/**
  * Rango del mes en UTC: [medianoche del día 1, fin del último día].
  */
 export const rangoMesUTC = (mes, anio) => ({

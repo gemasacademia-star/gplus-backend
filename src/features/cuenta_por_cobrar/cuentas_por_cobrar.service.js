@@ -13,6 +13,10 @@ import { TIPO_INSCRIPCION, whereTipoInscripcion } from '../../shared/utils/tipo-
 // 💰 BL-002: reparto de dinero en céntimos exactos y sincronización del puente.
 import { repartirMonto, redondear2 } from '../../shared/utils/dinero.util.js';
 import { sincronizarPuenteDeuda } from '../../shared/utils/deuda-puente.util.js';
+import { ApiError } from '../../shared/utils/error.util.js';
+import { formatFechaEs } from '../../shared/utils/date.util.js';
+import { claveDiaDesdeFecha } from '../../shared/utils/feriado.util.js';
+import { ESTADOS_CLASE_VIGENTE } from '../../shared/utils/reprogramacion-ciclo.util.js';
 
 // 🔧 BL-011: este archivo importaba dayjs pelado, sin plugins, así que no podía
 // anclar las fechas de ciclo a Lima y el parseo caía en la hora local del server.
@@ -20,6 +24,26 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 const prisma = new PrismaClient();
+
+/**
+ * 🎉 G-27: renovar con inicio <= la última clase vigente del paquete deja las clases que
+ * faltan (p. ej. las de la pausa navideña, corridas a enero) dentro del ciclo nuevo, y
+ * las que coinciden de fecha se pierden. 409 con un mensaje que la pantalla muestra.
+ */
+export const exigirInicioTrasUltimaClase = async (tx, inscripcionIds, fechaInicioNueva) => {
+  const ultima = await tx.registros_asistencia.findFirst({
+    where: { inscripcion_id: { in: inscripcionIds }, estado: { in: [...ESTADOS_CLASE_VIGENTE] } },
+    orderBy: { fecha: 'desc' },
+    select: { fecha: true },
+  });
+  const inicio = dayjs.tz(fechaInicioNueva, TZ_LIMA).format('YYYY-MM-DD');
+  if (ultima && inicio <= claveDiaDesdeFecha(ultima.fecha)) {
+    throw new ApiError(
+      `Tu última clase de este ciclo es el ${formatFechaEs(ultima.fecha)}; la renovación debe empezar después.`,
+      409
+    );
+  }
+};
 
 export const CuentasPorCobrarService = {
   // Obtener todas las cuentas con los nombres exactos de tu schema
@@ -341,6 +365,7 @@ export const CuentasPorCobrarService = {
     });
 
     if (paqueteActual.length === 0) throw new Error("No hay horarios activos.");
+    await exigirInicioTrasUltimaClase(tx, paqueteActual.map((i) => i.id), fechaInicioNueva);
 
     const esLegacy = await detectarRegimenAlumno(tx, paqueteActual[0].alumno_id)
     const conceptoPaquete = await resolverPlanPorRegimen(tx, paqueteActual.length, esLegacy);
@@ -431,6 +456,7 @@ export const CuentasPorCobrarService = {
       });
 
       if (paqueteActual.length === 0) throw new Error("No se encontraron horarios en este paquete.");
+      await exigirInicioTrasUltimaClase(tx, paqueteActual.map((i) => i.id), fechaInicioNueva);
 
       // 🛡️ VALIDACIÓN DE AFORO por cada horario antes de reactivar
       const paramZ = await tx.parametros_sistema.findUnique({ where: { clave: 'TIEMPO_LIMITE_RESERVA_MIN' } });
