@@ -7,6 +7,44 @@ import { validarFechaNoFeriado } from '../inscripciones/validators/inscripcion.v
 // Días de vigencia de un ticket normal, contados sin los feriados (G-27).
 export const DIAS_VIGENCIA_TICKET = 60;
 
+/**
+ * 🎯 G-31: tope de un alumno sin inscripción ACTIVO (entre ciclos). Se cuenta contra el ciclo
+ * al que pertenece la falta: el tramo de inscripciones_deudas_link con el inicio más reciente
+ * <= la falta (el más reciente gana sobre tramos viejos que quedaron sin cerrar).
+ */
+export const exigirTopeCicloDeLaFalta = async (db, alumnoId, fechaFalta) => {
+  const ciclo = await db.inscripciones_deudas_link.findFirst({
+    where: {
+      inscripciones: { alumno_id: alumnoId },
+      fecha_inicio_ciclo: { lte: fechaFalta },
+      OR: [{ fecha_fin_ciclo: null }, { fecha_fin_ciclo: { gte: fechaFalta } }],
+    },
+    orderBy: { fecha_inicio_ciclo: 'desc' },
+    select: { cuenta_id: true, fecha_inicio_ciclo: true, fecha_fin_ciclo: true },
+  });
+  // Una falta fuera de todo ciclo solo puede venir de un ticket manual del admin: se respeta como antes.
+  if (!ciclo) return;
+
+  const horarios = await db.inscripciones_deudas_link.count({ where: { cuenta_id: ciclo.cuenta_id } });
+  const limitePermitido = horarios >= 4 ? 4 : 2; // misma regla que el tope con inscripción ACTIVO
+
+  const usadas = await db.recuperaciones.count({
+    where: {
+      alumno_id: alumnoId,
+      es_por_lesion: false,
+      estado: { in: ['PROGRAMADA', 'COMPLETADA_FALTA', 'COMPLETADA_PRESENTE'] },
+      fecha_falta: {
+        gte: ciclo.fecha_inicio_ciclo,
+        ...(ciclo.fecha_fin_ciclo && { lte: ciclo.fecha_fin_ciclo }),
+      },
+    },
+  });
+
+  if (usadas >= limitePermitido) {
+    throw new ApiError(`Has alcanzado tu límite de ${limitePermitido} recuperaciones.`, 400);
+  }
+};
+
 // Crear registro de recuperacion pendiente en caso sea marcado como FALTA.
 // faltaPendiente = Ticket de Recuperación
 const registrarFaltaPendiente = async (tx, alumnoId, fechaFalta, asistenciaId) => {
@@ -455,8 +493,11 @@ const validarElegibilidad = async (alumnoId, recuperacionId, fechaProgramada, ho
     throw new ApiError('La vigencia para recuperar esta falta ha expirado o sobrepasa la fecha límite.', 400);
   }
 
-  // Si ya no cuenta con inscripciones activas, no es necesario que haya un límite, ya que no seguirá generando tickets.
-  if (inscripciones.length === 0) return true;
+  // 🎯 G-31: entre ciclos no hay inscripción ACTIVO; antes esto devolvía true y saltaba el tope.
+  if (inscripciones.length === 0) {
+    await exigirTopeCicloDeLaFalta(prisma, Number.parseInt(alumnoId), faltaPendiente.fecha_falta);
+    return true;
+  }
 
   // ---------------------------------------------------------
   // 2. VALIDACIÓN DE TOPE DE CUPOS
