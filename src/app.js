@@ -41,6 +41,7 @@ import historialAcademicoRoutes from './features/VistasEspecificas/historial_aca
 
 import merchRoutes from './features/merch/merch.routes.js';
 import anunciosBeneficio from './features/anunciosBeneficios/anunciosBeneficios.routes.js';
+import agenteChatsRoutes from './features/agente_chats/agente_chats.routes.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -128,6 +129,7 @@ app.use('/api/anuncios-beneficios',anunciosBeneficio)
 app.use('/api/caja', cajaRoutes);
 app.use('/api/merch', merchRoutes);
 app.use('/api/historial-academico', historialAcademicoRoutes); // ya p elmer no me apures xd
+app.use('/api/agente-chats', agenteChatsRoutes);
 
 app.use(errorHandler);
 
